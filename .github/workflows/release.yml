@@ -1,0 +1,136 @@
+name: Release Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run prepare:web
+      - run: npm run dist:linux
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flectos-linux
+          path: release/*.AppImage
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run prepare:web
+      - name: Package Windows NSIS installer
+        shell: bash
+        run: |
+          if [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; then
+            echo "Windows signing credentials detected."
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "No Windows signing certificate set — building unsigned beta installer."
+          fi
+          npm run dist:win
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flectos-windows
+          path: release/*.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run prepare:web
+      - name: Package macOS DMGs (Apple Silicon + Intel)
+        shell: bash
+        run: |
+          if [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; then
+            echo "macOS Developer ID credentials detected."
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "No Apple Developer credentials set — building unsigned beta DMGs."
+          fi
+          npm run dist:mac
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flectos-macos
+          path: release/*.dmg
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum Flectos-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          prerelease: true
+          generate_release_notes: true
+          files: |
+            artifacts/*.AppImage
+            artifacts/*.exe
+            artifacts/*.dmg
+            artifacts/SHA256SUMS.txt
+          body: |
+            ## Flectos Desktop Beta
+
+            ### Downloads / Download
+            - **Linux (x86_64):** `Flectos-*-linux-x86_64.AppImage` (`chmod +x` and run)
+            - **Windows (x64):** `Flectos-*-win-x64.exe`
+            - **macOS (Apple Silicon M1/M2/M3/M4):** `Flectos-*-mac-arm64.dmg`
+            - **macOS (Intel):** `Flectos-*-mac-x64.dmg`
+            - **Checksums:** `SHA256SUMS.txt`
+
+            ### Beta notice (unsigned builds) / Nota beta (build non firmate)
+            - **macOS:** If macOS warns that the app cannot be opened, go to **System Settings → Privacy & Security → Open Anyway**, or run:
+              `xattr -cr /Applications/Flectos.app`
+            - **Windows:** If SmartScreen appears, click **More info → Run anyway**.
+            - **Linux:** Verify integrity with `sha256sum -c SHA256SUMS.txt`.

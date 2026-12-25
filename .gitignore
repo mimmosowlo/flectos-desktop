@@ -1,0 +1,14 @@
+node_modules/
+dist-electron/
+web-dist/
+release/
+.cache/
+.web-clone/
+build/icon.png
+build/tray-source.png
+build/tray-badge.png
+build/tray-icon.png
+build/tray-icon-unread.png
+build/tray-Template.png
+*.log
+.DS_Store
