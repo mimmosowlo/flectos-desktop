@@ -26,6 +26,7 @@ linux:
         - x64
   category: Network;InstantMessaging
   icon: build/icon.png
+  syncDesktopName: true
   artifactName: Flectos-${version}-linux-${arch}.${ext}
   desktop:
     entry:

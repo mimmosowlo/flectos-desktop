@@ -1,6 +1,7 @@
 {
   "name": "flectos-desktop",
   "version": "0.1.0",
+  "desktopName": "flectos.desktop",
   "private": true,
   "description": "Flectos Desktop — private encrypted messaging, voice/video calls, and Drive on Nostr",
   "license": "MIT",
@@ -20,6 +21,13 @@
     "dist:all": "npm run build && electron-builder --linux AppImage --x64 --win nsis --x64 --mac dmg --arm64 --x64 --publish never"
   },
   "dependencies": {},
+  "overrides": {
+    "@electron/asar": "^4.3.4",
+    "minimatch@^9.0.0": "^11.0.23",
+    "minimatch@^10.0.0": "^11.0.23",
+    "semver@^7.0.0": "^7.8.6",
+    "tar": "^8.2.1"
+  },
   "devDependencies": {
     "@electron/notarize": "^3.1.1",
     "@types/node": "^24.0.0",
