@@ -162,6 +162,7 @@ jobs:
           if [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; then
             echo "Windows signing credentials detected."
           else
+            unset CSC_LINK CSC_KEY_PASSWORD
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             echo "No Windows signing certificate set — building unsigned beta installer."
           fi
@@ -232,6 +233,7 @@ jobs:
           if [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; then
             echo "macOS Developer ID credentials detected."
           else
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             echo "No Apple Developer credentials set — building unsigned beta DMGs."
           fi
