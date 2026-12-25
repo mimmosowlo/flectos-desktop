@@ -38,7 +38,12 @@ Every release tag (`v*`) builds four packages automatically via GitHub Actions:
 
 ---
 
-## Enabling Code Signing Later (GitHub Secrets)
+## GitHub Secrets
+
+- **Private `flectos-web` checkout (required if `mimmosowlo/flectos-web` is private):**
+  - `FLECTOS_WEB_TOKEN` (Fine-grained PAT with `Contents: Read-only` access scoped only to `mimmosowlo/flectos-web`)
+
+### Enabling Code Signing Later
 
 No code changes are needed to enable signed & notarized releases. Add these secrets in GitHub → **Settings → Secrets and variables → Actions**:
 
