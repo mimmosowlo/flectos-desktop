@@ -29,6 +29,7 @@ function handleTrusted<TArgs extends unknown[], TResult>(
 
 export function registerIpcHandlers(deps: {
   app: App
+  getVersion: () => string
   configPath: string
   getConfig: () => AppConfig
   setConfig: (next: AppConfig) => void
@@ -40,7 +41,7 @@ export function registerIpcHandlers(deps: {
   getWindow: () => BrowserWindow | null
   onPinStateChanged: (pinEnabled: boolean) => void
 }): void {
-  const { app, configPath, getConfig, setConfig, keychain, passkeyHandoff, notifications, badge, tray, getWindow } = deps
+  const { app, getVersion, configPath, getConfig, setConfig, keychain, passkeyHandoff, notifications, badge, tray, getWindow } = deps
 
   handleTrusted('desktop:backend-fetch', (_event, req: BackendFetchRequest) => {
     return performBackendFetch(
@@ -148,7 +149,7 @@ export function registerIpcHandlers(deps: {
     return { ok: true, backendOrigin: validated }
   })
 
-  handleTrusted('desktop:updater:check-now', () => checkLatestRelease(app.getVersion()))
+  handleTrusted('desktop:updater:check-now', () => checkLatestRelease(getVersion()))
   handleTrusted('desktop:updater:open-download', async (_event, url: string) => {
     if (!isAllowedReleaseUrl(url)) return
     await shell.openExternal(url)

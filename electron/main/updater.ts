@@ -14,17 +14,18 @@ export function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^v/i, '')
 }
 
-export function parseSemver(raw: string): [number, number, number] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(normalizeVersion(raw))
+export function parseSemver(raw: string): [number, number, number, number] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:\.([a-z]))?$/i.exec(normalizeVersion(raw))
   if (!m) return null
-  return [Number(m[1]), Number(m[2]), Number(m[3])]
+  const letter = m[4] ? m[4].toLowerCase().charCodeAt(0) - 96 : 0
+  return [Number(m[1]), Number(m[2]), Number(m[3]), letter]
 }
 
 export function isNewerVersion(current: string, candidate: string): boolean {
   const a = parseSemver(current)
   const b = parseSemver(candidate)
   if (!a || !b) return false
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     if (b[i] > a[i]) return true
     if (b[i] < a[i]) return false
   }

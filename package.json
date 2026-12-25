@@ -1,6 +1,7 @@
 {
   "name": "flectos-desktop",
   "version": "0.1.0",
+  "flectosVersion": "0.1.0.a",
   "desktopName": "flectos.desktop",
   "private": true,
   "description": "Flectos Desktop — private encrypted messaging, voice/video calls, and Drive on Nostr",

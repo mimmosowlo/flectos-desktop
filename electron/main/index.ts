@@ -34,6 +34,20 @@ const PRELOAD_PATH = path.resolve(__dirname, '../preload/index.cjs')
 
 const isHiddenLaunch = process.argv.includes('--hidden')
 
+function getDisplayVersion(electronApp: typeof app): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')) as {
+      flectosVersion?: unknown
+    }
+    if (typeof pkg.flectosVersion === 'string' && pkg.flectosVersion.trim()) {
+      return pkg.flectosVersion.trim()
+    }
+  } catch {
+    // Fallback to Electron's package version
+  }
+  return electronApp.getVersion()
+}
+
 let mainWindow: BrowserWindow | null = null
 let isQuitting = false
 let config: AppConfig
@@ -104,7 +118,7 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
       backgroundThrottling: false,
       additionalArguments: [
         `--flectos-backend-origin=${config.backendOrigin}`,
-        `--flectos-app-version=${app.getVersion()}`,
+        `--flectos-app-version=${getDisplayVersion(app)}`,
       ],
     },
   })
@@ -156,7 +170,7 @@ function startIdleAutoLockMonitor(): void {
 function scheduleUpdateCheck(): void {
   if (!config.checkUpdates) return
   const run = async () => {
-    const res = await checkLatestRelease(app.getVersion())
+    const res = await checkLatestRelease(getDisplayVersion(app))
     if (res.available && res.latestVersion && res.releaseUrl && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('desktop:update-available', {
         currentVersion: res.currentVersion,
@@ -242,6 +256,7 @@ if (!gotLock) {
 
     registerIpcHandlers({
       app,
+      getVersion: () => getDisplayVersion(app),
       configPath,
       getConfig: () => config,
       setConfig: (next) => { config = next },
