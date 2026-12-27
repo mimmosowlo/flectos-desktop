@@ -12,6 +12,7 @@ export interface DesktopNotificationPayload {
 
 export class NotificationManager {
   private readonly activeByTag = new Map<string, Notification>()
+  private readonly activeAll = new Set<Notification>()
   private readonly getWindow: () => BrowserWindow | null
   private readonly showWindow: () => void
   private readonly iconPath: string
@@ -68,17 +69,20 @@ export class NotificationManager {
       if (win && !win.isDestroyed() && effectivePayload.conversationId && !this.isLocked?.()) {
         win.webContents.send('desktop:open-conversation', effectivePayload.conversationId)
       }
+      this.activeAll.delete(n)
       if (effectivePayload.tag && this.activeByTag.get(effectivePayload.tag) === n) {
         this.activeByTag.delete(effectivePayload.tag)
       }
     })
 
     n.on('close', () => {
+      this.activeAll.delete(n)
       if (effectivePayload.tag && this.activeByTag.get(effectivePayload.tag) === n) {
         this.activeByTag.delete(effectivePayload.tag)
       }
     })
 
+    this.activeAll.add(n)
     if (effectivePayload.tag) {
       this.activeByTag.set(effectivePayload.tag, n)
     }
@@ -95,6 +99,7 @@ export class NotificationManager {
     const existing = this.activeByTag.get(tag)
     if (existing) {
       this.activeByTag.delete(tag)
+      this.activeAll.delete(existing)
       try {
         existing.close()
       } catch {
@@ -108,13 +113,14 @@ export class NotificationManager {
   }
 
   closeAll(): void {
-    for (const n of this.activeByTag.values()) {
+    for (const n of this.activeAll) {
       try {
         n.close()
       } catch {
         // Already closed
       }
     }
+    this.activeAll.clear()
     this.activeByTag.clear()
     const win = this.getWindow()
     if (win && !win.isDestroyed()) {

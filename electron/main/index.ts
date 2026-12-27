@@ -169,23 +169,20 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
 
 function startIdleAutoLockMonitor(): void {
   const lockIfEnabled = () => {
-    void (async () => {
-      const status = await keychain.getStatus()
-      if (!status.pinEnabled || status.locked || status.autoLockMinutes <= 0) return
-      keychain.lockNow()
-    })()
+    keychain.lockIfAutoLockEnabled()
   }
 
   powerMonitor.on('lock-screen', lockIfEnabled)
   powerMonitor.on('suspend', lockIfEnabled)
 
   setInterval(() => {
+    if (keychain.isLocked()) return
     void (async () => {
       const status = await keychain.getStatus()
       if (!status.pinEnabled || status.locked || status.autoLockMinutes <= 0) return
       const idleSec = powerMonitor.getSystemIdleTime()
       if (idleSec >= status.autoLockMinutes * 60) {
-        keychain.lockNow()
+        keychain.lockIfAutoLockEnabled()
       }
     })()
   }, 15_000).unref()

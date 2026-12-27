@@ -462,6 +462,16 @@ export class DesktopKeychain {
     this.emitLockState()
   }
 
+  /**
+   * Synchronous lock guard for OS suspend / lock-screen events [SEC-03].
+   * Avoids async safeStorage IPC that can race with suspend or post-resume unlock.
+   */
+  lockIfAutoLockEnabled(): boolean {
+    if (!this.vault.pin || this.isLocked() || this.vault.autoLockMinutes <= 0) return false
+    this.lockNow()
+    return true
+  }
+
   async setPin(
     newPin: string,
     currentPin?: string,

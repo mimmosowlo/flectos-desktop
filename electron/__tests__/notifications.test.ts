@@ -68,9 +68,11 @@ describe('NotificationManager lock protection', () => {
     expect(send).toHaveBeenCalledWith('desktop:open-conversation', 'conv-2')
 
     mgr.show({ title: 'Bob', body: 'Active', tag: 'dm-3', conversationId: 'conv-3' })
-    expect(created).toHaveLength(3)
+    mgr.show({ title: 'Carol', body: 'Untagged' })
+    expect(created).toHaveLength(4)
     mgr.closeAll()
     expect(created[2].close).toHaveBeenCalled()
+    expect(created[3].close).toHaveBeenCalled()
     expect(flashFrame).toHaveBeenLastCalledWith(false)
   })
 })
