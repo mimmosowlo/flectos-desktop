@@ -51,6 +51,7 @@ export async function checkLatestRelease(
 ): Promise<UpdateCheckResult> {
   try {
     const res = await fetcher(RELEASES_API_URL, {
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': `FlectosDesktop/${normalizeVersion(currentVersion)}`,
