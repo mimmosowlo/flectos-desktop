@@ -57,7 +57,18 @@ describe('security origin and permission hardening', () => {
 
     expect(checkHandler!({} as never, 'notifications', 'app://flectos/', {} as never)).toBe(true)
     expect(checkHandler!({} as never, 'notifications', '', {} as never)).toBe(false)
+    expect(checkHandler!({ getURL: () => 'app://flectos/' } as never, 'notifications', '', {} as never)).toBe(true)
+    expect(checkHandler!({ getURL: () => 'https://evil.example/' } as never, 'notifications', '', {} as never)).toBe(false)
     expect(checkHandler!({} as never, 'notifications', 'app://flectos.evil.com/', {} as never)).toBe(false)
     expect(checkHandler!({} as never, 'usb', 'app://flectos/', {} as never)).toBe(false)
+
+    const fallbackResults: boolean[] = []
+    requestHandler!(
+      { getURL: () => 'app://flectos/' } as never,
+      'media',
+      (allow: boolean) => fallbackResults.push(allow),
+      { requestingUrl: '' } as never,
+    )
+    expect(fallbackResults).toEqual([true])
   })
 })

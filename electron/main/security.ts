@@ -36,16 +36,18 @@ export function isAllowedExternalUrl(raw: string): boolean {
 }
 
 export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    if (!isTrustedAppOrigin(details.requestingUrl || '')) {
+  session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const origin = details.requestingUrl || webContents?.getURL?.() || ''
+    if (!isTrustedAppOrigin(origin)) {
       callback(false)
       return
     }
     callback(ALLOWED_PERMISSIONS.has(permission))
   })
 
-  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
-    if (!isTrustedAppOrigin(requestingOrigin || '')) return false
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    const origin = requestingOrigin || details?.requestingUrl || webContents?.getURL?.() || ''
+    if (!isTrustedAppOrigin(origin)) return false
     return ALLOWED_PERMISSIONS.has(permission)
   })
 }
