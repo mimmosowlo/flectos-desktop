@@ -134,4 +134,42 @@ describe('DesktopKeychain (async safeStorage)', () => {
     expect((await kc.getStatus()).pinEnabled).toBe(false)
     expect(kc.listStoredPubkeys()).toEqual([])
   })
+
+  it('shares PIN rate-limit across setPin/removePin and guards mutations while locked', async () => {
+    let now = 2_000_000
+    const vaultPath = makeVaultPath()
+    const kc = new DesktopKeychain({
+      vaultPath,
+      storage: makeFakeStorage(),
+      nowFn: () => now,
+    })
+    expect((await kc.saveKey(PUBKEY, PRIVKEY)).saved).toBe(true)
+    expect((await kc.setPin('1234')).ok).toBe(true)
+    kc.setAutoLockMinutes(5)
+    kc.lockNow()
+
+    // Locked mutations must be ignored
+    kc.deleteKey(PUBKEY)
+    expect(kc.listStoredPubkeys()).toEqual([PUBKEY])
+    kc.setAutoLockMinutes(0)
+    expect((await kc.getStatus()).autoLockMinutes).toBe(5)
+
+    // Rate-limit applies to setPin and removePin just like unlockWithPin
+    for (let i = 0; i < 4; i++) {
+      expect(await kc.setPin('5678', '0000')).toEqual({ ok: false, error: 'wrong_pin' })
+    }
+    const fifth = await kc.removePin('0000')
+    expect(fifth.ok).toBe(false)
+    expect(fifth.error).toBe('rate_limited')
+    expect(fifth.retryAfterSec).toBeGreaterThanOrEqual(30)
+
+    // Even the correct PIN is blocked during backoff
+    expect(await kc.setPin('5678', '1234')).toMatchObject({ ok: false, error: 'rate_limited' })
+    expect(await kc.removePin('1234')).toMatchObject({ ok: false, error: 'rate_limited' })
+    expect(kc.unlockWithPin('1234').ok).toBe(false)
+
+    now += 31_000
+    expect((await kc.removePin('1234')).ok).toBe(true)
+    expect((await kc.getStatus()).pinEnabled).toBe(false)
+  })
 })

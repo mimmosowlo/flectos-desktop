@@ -138,9 +138,10 @@ export class DesktopKeychain {
   }
 
   private persistVault(): void {
-    fs.mkdirSync(path.dirname(this.vaultPath), { recursive: true })
-    const tmp = `${this.vaultPath}.tmp`
+    fs.mkdirSync(path.dirname(this.vaultPath), { recursive: true, mode: 0o700 })
+    const tmp = `${this.vaultPath}.${crypto.randomBytes(6).toString('hex')}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(this.vault, null, 2), { mode: 0o600 })
+    fs.chmodSync(tmp, 0o600)
     fs.renameSync(tmp, this.vaultPath)
   }
 
@@ -183,8 +184,9 @@ export class DesktopKeychain {
     if (!this.vault.pin || typeof pin !== 'string') return null
     const cfg = this.vault.pin
     const derived = derivePinKey(pin, Buffer.from(cfg.salt, 'base64'))
+    let plain: Buffer | null = null
     try {
-      const plain = aesDecrypt(
+      plain = aesDecrypt(
         Buffer.from(cfg.verifyIv, 'base64'),
         Buffer.from(cfg.verifyTag, 'base64'),
         Buffer.from(cfg.verifyCt, 'base64'),
@@ -198,7 +200,32 @@ export class DesktopKeychain {
     } catch {
       derived.fill(0)
       return null
+    } finally {
+      plain?.fill(0)
     }
+  }
+
+  private verifyPinWithRateLimit(
+    pin: string,
+  ): { ok: true; key: Buffer } | { ok: false; retryAfterSec?: number } {
+    const wait = this.getRetryAfterSec()
+    if (wait > 0) return { ok: false, retryAfterSec: wait }
+
+    const derived = this.verifyPinInternal(pin)
+    if (!derived) {
+      this.failedAttempts++
+      if (this.failedAttempts >= MAX_FREE_ATTEMPTS) {
+        const exp = Math.min(this.failedAttempts - MAX_FREE_ATTEMPTS, 5)
+        const penaltySec = 30 * 2 ** exp
+        this.blockedUntilMs = this.nowFn() + penaltySec * 1000
+        return { ok: false, retryAfterSec: penaltySec }
+      }
+      return { ok: false }
+    }
+
+    this.failedAttempts = 0
+    this.blockedUntilMs = 0
+    return { ok: true, key: derived }
   }
 
   private async encryptEntry(privkeyHex: string, pinKey: Buffer | null): Promise<VaultEntry | null> {
@@ -207,16 +234,29 @@ export class DesktopKeychain {
 
     if (ss.available && pinKey) {
       const osBlob = await this.storage.encryptStringAsync(normalized)
-      const wrapped = aesEncrypt(osBlob, pinKey)
-      return { mode: 'safeStorage+pin', data: packAes(wrapped) }
+      try {
+        const wrapped = aesEncrypt(osBlob, pinKey)
+        return { mode: 'safeStorage+pin', data: packAes(wrapped) }
+      } finally {
+        osBlob.fill(0)
+      }
     }
     if (ss.available) {
       const osBlob = await this.storage.encryptStringAsync(normalized)
-      return { mode: 'safeStorage', data: osBlob.toString('base64') }
+      try {
+        return { mode: 'safeStorage', data: osBlob.toString('base64') }
+      } finally {
+        osBlob.fill(0)
+      }
     }
     if (pinKey) {
-      const wrapped = aesEncrypt(Buffer.from(normalized, 'utf8'), pinKey)
-      return { mode: 'pin', data: packAes(wrapped) }
+      const plainBuf = Buffer.from(normalized, 'utf8')
+      try {
+        const wrapped = aesEncrypt(plainBuf, pinKey)
+        return { mode: 'pin', data: packAes(wrapped) }
+      } finally {
+        plainBuf.fill(0)
+      }
     }
     return null
   }
@@ -230,13 +270,22 @@ export class DesktopKeychain {
       } else if (entry.mode === 'pin') {
         if (!pinKey) return null
         const unpacked = unpackAes(entry.data)
-        result = aesDecrypt(unpacked.iv, unpacked.tag, unpacked.ct, pinKey).toString('utf8')
+        const plainBuf = aesDecrypt(unpacked.iv, unpacked.tag, unpacked.ct, pinKey)
+        try {
+          result = plainBuf.toString('utf8')
+        } finally {
+          plainBuf.fill(0)
+        }
       } else if (entry.mode === 'safeStorage+pin') {
         if (!pinKey) return null
         const unpacked = unpackAes(entry.data)
         const osBlob = aesDecrypt(unpacked.iv, unpacked.tag, unpacked.ct, pinKey)
-        const decrypted = await this.storage.decryptStringAsync(osBlob)
-        result = decrypted.result
+        try {
+          const decrypted = await this.storage.decryptStringAsync(osBlob)
+          result = decrypted.result
+        } finally {
+          osBlob.fill(0)
+        }
       } else {
         return null
       }
@@ -285,6 +334,7 @@ export class DesktopKeychain {
   }
 
   deleteKey(pubkey: string): void {
+    if (typeof pubkey !== 'string' || !HEX64.test(pubkey) || this.isLocked()) return
     const key = pubkey.toLowerCase()
     if (key in this.vault.keys) {
       delete this.vault.keys[key]
@@ -298,25 +348,15 @@ export class DesktopKeychain {
 
   unlockWithPin(pin: string): { ok: boolean; retryAfterSec?: number } {
     if (!this.vault.pin) return { ok: true }
-    const wait = this.getRetryAfterSec()
-    if (wait > 0) return { ok: false, retryAfterSec: wait }
-
-    const derived = this.verifyPinInternal(pin)
-    if (!derived) {
-      this.failedAttempts++
-      if (this.failedAttempts >= MAX_FREE_ATTEMPTS) {
-        const exp = Math.min(this.failedAttempts - MAX_FREE_ATTEMPTS, 5)
-        const penaltySec = 30 * 2 ** exp
-        this.blockedUntilMs = this.nowFn() + penaltySec * 1000
-        return { ok: false, retryAfterSec: penaltySec }
-      }
-      return { ok: false }
+    const checked = this.verifyPinWithRateLimit(pin)
+    if (!checked.ok) {
+      return checked.retryAfterSec !== undefined
+        ? { ok: false, retryAfterSec: checked.retryAfterSec }
+        : { ok: false }
     }
 
-    this.failedAttempts = 0
-    this.blockedUntilMs = 0
     this.clearPinKey()
-    this.pinKey = derived
+    this.pinKey = checked.key
     this.emitLockState()
     return { ok: true }
   }
@@ -327,7 +367,10 @@ export class DesktopKeychain {
     this.emitLockState()
   }
 
-  async setPin(newPin: string, currentPin?: string): Promise<{ ok: boolean; error?: string }> {
+  async setPin(
+    newPin: string,
+    currentPin?: string,
+  ): Promise<{ ok: boolean; error?: string; retryAfterSec?: number }> {
     if (typeof newPin !== 'string' || newPin.length < 4) {
       return { ok: false, error: 'pin_too_short' }
     }
@@ -335,10 +378,13 @@ export class DesktopKeychain {
     let existingKey: Buffer | null = this.pinKey
     let ownsExisting = false
     if (this.vault.pin) {
-      if (!currentPin) return { ok: false, error: 'wrong_pin' }
-      const verified = this.verifyPinInternal(currentPin)
-      if (!verified) return { ok: false, error: 'wrong_pin' }
-      existingKey = verified
+      const checked = this.verifyPinWithRateLimit(typeof currentPin === 'string' ? currentPin : '')
+      if (!checked.ok) {
+        return checked.retryAfterSec !== undefined && checked.retryAfterSec > 0
+          ? { ok: false, error: 'rate_limited', retryAfterSec: checked.retryAfterSec }
+          : { ok: false, error: 'wrong_pin' }
+      }
+      existingKey = checked.key
       ownsExisting = true
     }
 
@@ -380,10 +426,17 @@ export class DesktopKeychain {
     return { ok: true }
   }
 
-  async removePin(currentPin: string): Promise<{ ok: boolean; error?: string }> {
+  async removePin(
+    currentPin: string,
+  ): Promise<{ ok: boolean; error?: string; retryAfterSec?: number }> {
     if (!this.vault.pin) return { ok: true }
-    const verified = this.verifyPinInternal(currentPin)
-    if (!verified) return { ok: false, error: 'wrong_pin' }
+    const checked = this.verifyPinWithRateLimit(typeof currentPin === 'string' ? currentPin : '')
+    if (!checked.ok) {
+      return checked.retryAfterSec !== undefined && checked.retryAfterSec > 0
+        ? { ok: false, error: 'rate_limited', retryAfterSec: checked.retryAfterSec }
+        : { ok: false, error: 'wrong_pin' }
+    }
+    const verified = checked.key
 
     const ss = await this.isSafeStorageUsable()
     const nextKeys: Record<string, VaultEntry> = {}
@@ -412,6 +465,7 @@ export class DesktopKeychain {
   }
 
   setAutoLockMinutes(minutes: number): void {
+    if (this.isLocked()) return
     const clamped = Number.isFinite(minutes) && minutes >= 0 ? Math.floor(minutes) : 0
     this.vault.autoLockMinutes = clamped
     this.persistVault()
