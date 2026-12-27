@@ -1,5 +1,5 @@
 import { ipcMain, net, shell, type App, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { APP_ORIGIN } from './protocol'
+import { isTrustedAppOrigin } from './security'
 import { performBackendFetch, type BackendFetchRequest } from './backendFetch'
 import { saveConfig, validateBackendOrigin, type AppConfig } from './config'
 import type { DesktopKeychain } from './keychain'
@@ -12,7 +12,9 @@ import { checkLatestRelease, isAllowedReleaseUrl } from './updater'
 
 export function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   const url = event.senderFrame?.url ?? ''
-  return url.startsWith(`${APP_ORIGIN}/`) || url === APP_ORIGIN
+  if (!isTrustedAppOrigin(url)) return false
+  if (event.sender?.mainFrame && event.senderFrame !== event.sender.mainFrame) return false
+  return true
 }
 
 function handleTrusted<TArgs extends unknown[], TResult>(
@@ -151,13 +153,18 @@ export function registerIpcHandlers(deps: {
 
   handleTrusted('desktop:updater:check-now', () => checkLatestRelease(getVersion()))
   handleTrusted('desktop:updater:open-download', async (_event, url: string) => {
-    if (!isAllowedReleaseUrl(url)) return
-    await shell.openExternal(url)
+    if (typeof url !== 'string' || !isAllowedReleaseUrl(url)) return
+    await shell.openExternal(url).catch(() => {})
   })
 
   handleTrusted('desktop:passkey:start', async () => {
     const started = await passkeyHandoff.start(getConfig().backendOrigin)
-    await shell.openExternal(started.url)
+    try {
+      await shell.openExternal(started.url)
+    } catch (err) {
+      passkeyHandoff.cancel()
+      throw err
+    }
     return started
   })
   handleTrusted('desktop:passkey:complete', async (_event, token: string) => {
