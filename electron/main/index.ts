@@ -151,7 +151,7 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
       saveConfig(configPath, config)
       notifications.show({
         title: 'Flectos',
-        body: 'Flectos is still running in the background to deliver notifications.',
+        body: tray.getTrayHint(),
         tag: 'flectos-tray-hint',
         silent: true,
       })

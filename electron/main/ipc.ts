@@ -101,6 +101,7 @@ export function registerIpcHandlers(deps: {
       tray: tray.tray,
       trayIconNormal: tray.iconNormal,
       trayIconUnread: tray.iconUnread,
+      locale: tray.getLocale(),
     })
   })
 

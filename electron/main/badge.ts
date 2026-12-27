@@ -56,6 +56,7 @@ export class BadgeManager {
       tray: Tray | null
       trayIconNormal: Electron.NativeImage | null
       trayIconUnread: Electron.NativeImage | null
+      locale?: 'en' | 'it'
     },
   ): void {
     const safe = Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 9999) : 0
@@ -71,7 +72,8 @@ export class BadgeManager {
       }
     } else if (process.platform === 'win32' && options.win && !options.win.isDestroyed()) {
       if (safe > 0) {
-        options.win.setOverlayIcon(createDotOverlayImage(safe), `${safe} unread`)
+        const desc = options.locale === 'it' ? `${safe} non letti` : `${safe} unread`
+        options.win.setOverlayIcon(createDotOverlayImage(safe), desc)
       } else {
         options.win.setOverlayIcon(null, '')
       }
