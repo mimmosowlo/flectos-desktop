@@ -15,7 +15,7 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   autoLaunch: false,
   minimizeToTray: true,
-  checkUpdates: true,
+  checkUpdates: false,
   backendOrigin: DEFAULT_BACKEND_ORIGIN,
   trayHintShown: false,
 }
@@ -45,7 +45,7 @@ export function loadConfig(configPath: string): AppConfig {
     return {
       autoLaunch: parsed.autoLaunch === true,
       minimizeToTray: parsed.minimizeToTray !== false,
-      checkUpdates: parsed.checkUpdates !== false,
+      checkUpdates: parsed.checkUpdates === true,
       backendOrigin: origin,
       trayHintShown: parsed.trayHintShown === true,
     }

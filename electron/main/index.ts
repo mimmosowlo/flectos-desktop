@@ -192,8 +192,8 @@ function startIdleAutoLockMonitor(): void {
 }
 
 function scheduleUpdateCheck(): void {
-  if (!config.checkUpdates) return
   const run = async () => {
+    if (!config.checkUpdates) return
     const res = await checkLatestRelease(getDisplayVersion(app))
     if (res.available && res.latestVersion && res.releaseUrl && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('desktop:update-available', {
@@ -203,7 +203,9 @@ function scheduleUpdateCheck(): void {
       })
     }
   }
-  setTimeout(() => void run(), 8_000).unref()
+  if (config.checkUpdates) {
+    setTimeout(() => void run(), 8_000).unref()
+  }
   setInterval(() => {
     if (config.checkUpdates) void run()
   }, 12 * 60 * 60 * 1000).unref()

@@ -136,7 +136,7 @@ export function registerIpcHandlers(deps: {
   })
 
   handleTrusted('desktop:settings:set-check-updates', (_event, enabled: boolean) => {
-    const next = { ...getConfig(), checkUpdates: enabled !== false }
+    const next = { ...getConfig(), checkUpdates: enabled === true }
     setConfig(next)
     saveConfig(configPath, next)
   })
