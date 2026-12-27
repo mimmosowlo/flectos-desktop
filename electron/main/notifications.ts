@@ -15,56 +15,76 @@ export class NotificationManager {
   private readonly getWindow: () => BrowserWindow | null
   private readonly showWindow: () => void
   private readonly iconPath: string
+  private readonly isLocked?: () => boolean
 
   constructor(options: {
     getWindow: () => BrowserWindow | null
     showWindow: () => void
     iconPath: string
+    isLocked?: () => boolean
   }) {
     this.getWindow = options.getWindow
     this.showWindow = options.showWindow
     this.iconPath = options.iconPath
+    this.isLocked = options.isLocked
   }
 
   show(payload: DesktopNotificationPayload): void {
     if (!Notification.isSupported()) return
 
-    if (payload.tag) {
-      this.close(payload.tag)
+    const locked = this.isLocked?.() === true
+    if (locked && payload.tag !== 'flectos-tray-hint' && !payload.isCall) {
+      return
+    }
+
+    const effectivePayload: DesktopNotificationPayload =
+      locked && payload.isCall
+        ? {
+            title: 'Flectos',
+            body: '',
+            tag: payload.tag,
+            silent: payload.silent,
+            requireInteraction: payload.requireInteraction,
+            isCall: true,
+          }
+        : payload
+
+    if (effectivePayload.tag) {
+      this.close(effectivePayload.tag)
     }
 
     const n = new Notification({
-      title: payload.title || 'Flectos',
-      body: payload.body || '',
-      silent: payload.silent === true,
+      title: effectivePayload.title || 'Flectos',
+      body: effectivePayload.body || '',
+      silent: effectivePayload.silent === true,
       icon: this.iconPath,
-      urgency: payload.isCall ? 'critical' : 'normal',
-      timeoutType: payload.requireInteraction ? 'never' : 'default',
+      urgency: effectivePayload.isCall ? 'critical' : 'normal',
+      timeoutType: effectivePayload.requireInteraction ? 'never' : 'default',
     })
 
     n.on('click', () => {
       this.showWindow()
       const win = this.getWindow()
-      if (win && !win.isDestroyed() && payload.conversationId) {
-        win.webContents.send('desktop:open-conversation', payload.conversationId)
+      if (win && !win.isDestroyed() && effectivePayload.conversationId && !this.isLocked?.()) {
+        win.webContents.send('desktop:open-conversation', effectivePayload.conversationId)
       }
-      if (payload.tag && this.activeByTag.get(payload.tag) === n) {
-        this.activeByTag.delete(payload.tag)
+      if (effectivePayload.tag && this.activeByTag.get(effectivePayload.tag) === n) {
+        this.activeByTag.delete(effectivePayload.tag)
       }
     })
 
     n.on('close', () => {
-      if (payload.tag && this.activeByTag.get(payload.tag) === n) {
-        this.activeByTag.delete(payload.tag)
+      if (effectivePayload.tag && this.activeByTag.get(effectivePayload.tag) === n) {
+        this.activeByTag.delete(effectivePayload.tag)
       }
     })
 
-    if (payload.tag) {
-      this.activeByTag.set(payload.tag, n)
+    if (effectivePayload.tag) {
+      this.activeByTag.set(effectivePayload.tag, n)
     }
 
     const win = this.getWindow()
-    if (payload.isCall && win && !win.isDestroyed() && !win.isFocused()) {
+    if (effectivePayload.isCall && win && !win.isDestroyed() && !win.isFocused()) {
       win.flashFrame(true)
     }
 
@@ -83,6 +103,21 @@ export class NotificationManager {
     }
     const win = this.getWindow()
     if (tag === 'flectos-call' && win && !win.isDestroyed()) {
+      win.flashFrame(false)
+    }
+  }
+
+  closeAll(): void {
+    for (const n of this.activeByTag.values()) {
+      try {
+        n.close()
+      } catch {
+        // Already closed
+      }
+    }
+    this.activeByTag.clear()
+    const win = this.getWindow()
+    if (win && !win.isDestroyed()) {
       win.flashFrame(false)
     }
   }

@@ -155,6 +155,17 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
 }
 
 function startIdleAutoLockMonitor(): void {
+  const lockIfEnabled = () => {
+    void (async () => {
+      const status = await keychain.getStatus()
+      if (!status.pinEnabled || status.locked || status.autoLockMinutes <= 0) return
+      keychain.lockNow()
+    })()
+  }
+
+  powerMonitor.on('lock-screen', lockIfEnabled)
+  powerMonitor.on('suspend', lockIfEnabled)
+
   setInterval(() => {
     void (async () => {
       const status = await keychain.getStatus()
@@ -220,6 +231,7 @@ if (!gotLock) {
       onLockChanged: (state) => {
         tray?.setPinEnabled(state.pinEnabled)
         if (state.locked) {
+          notifications?.closeAll()
           badge.update(0, {
             app,
             win: mainWindow,
@@ -238,6 +250,7 @@ if (!gotLock) {
       getWindow: () => mainWindow,
       showWindow: showMainWindow,
       iconPath: ICON_PATH,
+      isLocked: () => keychain.isLocked(),
     })
 
     tray = new TrayManager({
