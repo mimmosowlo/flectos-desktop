@@ -120,4 +120,11 @@ describe('PasskeyHandoffManager', () => {
     now += 6 * 60 * 1000
     expect(await mgr.complete(tampered)).toEqual({ ok: false, error: 'expired' })
   })
+
+  it('rejects oversized handoff tokens', async () => {
+    const mgr = new PasskeyHandoffManager()
+    await mgr.start('https://flectos.com')
+    const oversized = HANDOFF_PREFIX + 'A'.repeat(4100)
+    expect(await mgr.complete(oversized)).toEqual({ ok: false, error: 'invalid_token' })
+  })
 })

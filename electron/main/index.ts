@@ -69,7 +69,13 @@ function showMainWindow(): void {
 }
 
 function registerAppProtocol(): void {
+  const realWebDistDir = fs.existsSync(WEB_DIST_DIR) ? fs.realpathSync(WEB_DIST_DIR) : path.resolve(WEB_DIST_DIR)
   protocol.handle(APP_SCHEME, async (request) => {
+    const method = (request.method || 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') {
+      return new Response('Method Not Allowed', { status: 405, headers: SECURITY_HEADERS })
+    }
+
     const resolved = resolveSafeAppPath(WEB_DIST_DIR, request.url)
     if (!resolved) {
       return new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS })
@@ -86,9 +92,16 @@ function registerAppProtocol(): void {
     }
 
     try {
-      const content = fs.readFileSync(filePath)
+      const realFilePath = fs.realpathSync(filePath)
+      if (!realFilePath.startsWith(realWebDistDir + path.sep)) {
+        return new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS })
+      }
       const headers = new Headers(SECURITY_HEADERS)
-      headers.set('Content-Type', mimeTypeForPath(filePath))
+      headers.set('Content-Type', mimeTypeForPath(realFilePath))
+      if (method === 'HEAD') {
+        return new Response(null, { status: 200, headers })
+      }
+      const content = fs.readFileSync(realFilePath)
       return new Response(content, { status: 200, headers })
     } catch {
       return new Response('Internal Server Error', { status: 500, headers: SECURITY_HEADERS })
