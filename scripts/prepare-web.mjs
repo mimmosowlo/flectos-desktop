@@ -25,21 +25,18 @@ function resolveWebRepoDir() {
   const source = JSON.parse(fs.readFileSync(webSourcePath, 'utf8'))
   if (!fs.existsSync(path.join(cloneDir, '.git'))) {
     fs.rmSync(cloneDir, { recursive: true, force: true })
-    execFileSync(
-      'git',
-      ['clone', '--depth', '1', '--branch', source.ref, source.repository, cloneDir],
-      { stdio: 'inherit' },
-    )
-  } else {
-    execFileSync('git', ['fetch', '--depth', '1', 'origin', source.ref], {
-      cwd: cloneDir,
-      stdio: 'inherit',
-    })
-    execFileSync('git', ['checkout', 'FETCH_HEAD'], {
-      cwd: cloneDir,
-      stdio: 'inherit',
-    })
+    fs.mkdirSync(cloneDir, { recursive: true })
+    execFileSync('git', ['init'], { cwd: cloneDir, stdio: 'inherit' })
+    execFileSync('git', ['remote', 'add', 'origin', source.repository], { cwd: cloneDir, stdio: 'inherit' })
   }
+  execFileSync('git', ['fetch', '--depth', '1', 'origin', source.ref], {
+    cwd: cloneDir,
+    stdio: 'inherit',
+  })
+  execFileSync('git', ['checkout', 'FETCH_HEAD'], {
+    cwd: cloneDir,
+    stdio: 'inherit',
+  })
   return cloneDir
 }
 
