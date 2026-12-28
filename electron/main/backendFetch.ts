@@ -16,6 +16,45 @@ const ALLOWED_METHODS = new Set(['GET', 'POST', 'HEAD', 'OPTIONS'])
 const ALLOWED_REQUEST_HEADERS = new Set(['accept', 'content-type', 'authorization'])
 const ALLOWED_RESPONSE_HEADERS = new Set(['content-type', 'cache-control', 'retry-after'])
 const MAX_BODY_BYTES = 1024 * 1024 // 1 MiB
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024 // 5 MiB
+const MAX_HEADER_VALUE_LENGTH = 8192
+const FETCH_TIMEOUT_MS = 20_000
+
+async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string> {
+  const lenHeader = res.headers.get('content-length')
+  if (lenHeader) {
+    const parsedLen = Number(lenHeader)
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      await res.body?.cancel().catch(() => {})
+      throw new Error('Response too large')
+    }
+  }
+  if (!res.body) {
+    const text = await res.text()
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new Error('Response too large')
+    }
+    return text
+  }
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new Error('Response too large')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength))).toString('utf8')
+}
 
 export function buildAllowedBackendUrl(backendOrigin: string, rawPath: string): string | null {
   if (typeof rawPath !== 'string' || !rawPath.startsWith('/')) return null
@@ -46,7 +85,15 @@ export function sanitizeRequestHeaders(raw?: Record<string, string>): Record<str
   for (const [k, v] of Object.entries(raw)) {
     const lower = k.toLowerCase()
     if (!ALLOWED_REQUEST_HEADERS.has(lower)) continue
-    if (typeof v === 'string') out[lower] = v
+    if (
+      typeof v === 'string' &&
+      v.length <= MAX_HEADER_VALUE_LENGTH &&
+      !v.includes('\r') &&
+      !v.includes('\n') &&
+      !v.includes('\0')
+    ) {
+      out[lower] = v
+    }
   }
   return out
 }
@@ -80,6 +127,7 @@ export async function performBackendFetch(
     headers,
     ...(body !== undefined ? { body } : {}),
     redirect: 'error',
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
 
   const responseHeaders: Record<string, string> = {}
@@ -88,7 +136,7 @@ export async function performBackendFetch(
     if (ALLOWED_RESPONSE_HEADERS.has(lower)) responseHeaders[lower] = value
   })
 
-  const text = method === 'HEAD' ? '' : await res.text()
+  const text = method === 'HEAD' ? '' : await readResponseTextBounded(res, MAX_RESPONSE_BYTES)
   return {
     status: res.status,
     statusText: res.statusText,

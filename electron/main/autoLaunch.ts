@@ -3,7 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 
 export function escapeDesktopExecPath(execPath: string): string {
-  const escaped = execPath.replace(/(["\\$`])/g, '\\$1')
+  if (/[\r\n\0]/.test(execPath)) {
+    throw new Error('Invalid characters in executable path')
+  }
+  const escaped = execPath.replace(/%/g, '%%').replace(/(["\\$`])/g, '\\$1')
   return `"${escaped}"`
 }
 

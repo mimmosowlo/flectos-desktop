@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -14,7 +15,7 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   autoLaunch: false,
   minimizeToTray: true,
-  checkUpdates: true,
+  checkUpdates: false,
   backendOrigin: DEFAULT_BACKEND_ORIGIN,
   trayHintShown: false,
 }
@@ -44,7 +45,7 @@ export function loadConfig(configPath: string): AppConfig {
     return {
       autoLaunch: parsed.autoLaunch === true,
       minimizeToTray: parsed.minimizeToTray !== false,
-      checkUpdates: parsed.checkUpdates !== false,
+      checkUpdates: parsed.checkUpdates === true,
       backendOrigin: origin,
       trayHintShown: parsed.trayHintShown === true,
     }
@@ -54,8 +55,9 @@ export function loadConfig(configPath: string): AppConfig {
 }
 
 export function saveConfig(configPath: string, config: AppConfig): void {
-  fs.mkdirSync(path.dirname(configPath), { recursive: true })
-  const tmp = `${configPath}.tmp`
+  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 })
+  const tmp = `${configPath}.${crypto.randomBytes(6).toString('hex')}.tmp`
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2), { mode: 0o600 })
+  fs.chmodSync(tmp, 0o600)
   fs.renameSync(tmp, configPath)
 }

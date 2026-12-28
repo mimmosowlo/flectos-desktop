@@ -47,4 +47,24 @@ describe('backendFetch allowlist', () => {
       expect.objectContaining({ redirect: 'error', method: 'GET' }),
     )
   })
+
+  it('drops CRLF/NUL/oversized headers and rejects responses above 5 MiB', async () => {
+    expect(
+      sanitizeRequestHeaders({
+        Accept: 'application/json\r\nX-Injected: 1',
+        Authorization: 'Bearer abc\0def',
+        'Content-Type': 'a'.repeat(9000),
+      }),
+    ).toEqual({})
+
+    const oversized = vi.fn().mockResolvedValue(
+      new Response('x'.repeat(5 * 1024 * 1024 + 1), {
+        status: 200,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    )
+    await expect(
+      performBackendFetch('https://flectos.com', { path: '/api/nip05/policy' }, oversized),
+    ).rejects.toThrow('Response too large')
+  })
 })

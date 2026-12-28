@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 export const HANDOFF_PREFIX = 'flectos-handoff-v1:'
 export const HANDOFF_HKDF_INFO = 'flectos-desktop-passkey-handoff-v1'
 const HANDOFF_TTL_MS = 5 * 60 * 1000
+const MAX_HANDOFF_TOKEN_LENGTH = 4096
 const HEX32 = /^[0-9a-f]{32}$/i
 const HEX64 = /^[0-9a-f]{64}$/i
 
@@ -96,6 +97,7 @@ export class PasskeyHandoffManager {
 
     if (typeof rawToken !== 'string') return { ok: false, error: 'invalid_token' }
     const trimmed = rawToken.trim()
+    if (trimmed.length > MAX_HANDOFF_TOKEN_LENGTH) return { ok: false, error: 'invalid_token' }
     if (!trimmed.startsWith(HANDOFF_PREFIX)) return { ok: false, error: 'invalid_token' }
 
     let parsed: { v?: unknown; s?: unknown; p?: unknown; m?: unknown; e?: unknown; i?: unknown; c?: unknown }
@@ -150,25 +152,31 @@ export class PasskeyHandoffManager {
         false,
         [],
       )
+      const enc = new TextEncoder()
       const sharedBits = await subtle.deriveBits(
         { name: 'ECDH', public: ephemKey },
         session.privateKey,
         256,
       )
-      const hkdfBase = await subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey'])
-      const enc = new TextEncoder()
-      const wrapKey = await subtle.deriveKey(
-        {
-          name: 'HKDF',
-          hash: 'SHA-256',
-          salt: enc.encode(session.sessionId),
-          info: enc.encode(HANDOFF_HKDF_INFO),
-        },
-        hkdfBase,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['decrypt'],
-      )
+      const sharedBytes = new Uint8Array(sharedBits)
+      let wrapKey: crypto.webcrypto.CryptoKey
+      try {
+        const hkdfBase = await subtle.importKey('raw', sharedBytes, 'HKDF', false, ['deriveKey'])
+        wrapKey = await subtle.deriveKey(
+          {
+            name: 'HKDF',
+            hash: 'SHA-256',
+            salt: enc.encode(session.sessionId),
+            info: enc.encode(HANDOFF_HKDF_INFO),
+          },
+          hkdfBase,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['decrypt'],
+        )
+      } finally {
+        sharedBytes.fill(0)
+      }
       const additionalData = enc.encode(`${session.sessionId}:${pubkey}`)
       const plain = new Uint8Array(
         await subtle.decrypt(

@@ -35,4 +35,15 @@ describe('autoLaunch (Linux XDG)', () => {
     expect(disableRes).toEqual({ ok: true, enabled: false })
     expect(fs.existsSync(desktopFile)).toBe(false)
   })
+
+  it('escapes % field codes and rejects newline/NUL injection in execPath', () => {
+    expect(buildLinuxDesktopEntry('/opt/100%/Flectos.AppImage')).toContain('Exec="/opt/100%%/Flectos.AppImage" --hidden')
+    expect(() => buildLinuxDesktopEntry('/opt/Flectos\nExec=evil')).toThrow()
+    expect(() => buildLinuxDesktopEntry('/opt/Flectos\0evil')).toThrow()
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flectos-xdg-bad-'))
+    tempDirs.push(dir)
+    const badRes = setLinuxAutoLaunch(true, { env: { XDG_CONFIG_HOME: dir }, execPath: '/opt/bad\nline' })
+    expect(badRes).toEqual({ ok: false, enabled: false })
+  })
 })

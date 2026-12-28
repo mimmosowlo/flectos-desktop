@@ -3,9 +3,19 @@ import path from 'node:path'
 
 export type TrayLocale = 'en' | 'it'
 
-const TRAY_STRINGS: Record<TrayLocale, { open: string; lock: string; quit: string }> = {
-  en: { open: 'Open Flectos', lock: 'Lock now', quit: 'Quit Flectos' },
-  it: { open: 'Apri Flectos', lock: 'Blocca ora', quit: 'Esci da Flectos' },
+const TRAY_STRINGS: Record<TrayLocale, { open: string; lock: string; quit: string; trayHint: string }> = {
+  en: {
+    open: 'Open Flectos',
+    lock: 'Lock now',
+    quit: 'Quit Flectos',
+    trayHint: 'Flectos is still running in the background to deliver notifications.',
+  },
+  it: {
+    open: 'Apri Flectos',
+    lock: 'Blocca ora',
+    quit: 'Esci da Flectos',
+    trayHint: 'Flectos resta attivo in background per consegnare le notifiche.',
+  },
 }
 
 function createColorTrayIcons(sourcePath: string): {
@@ -120,6 +130,14 @@ export class TrayManager {
   setLocale(locale: TrayLocale): void {
     this.locale = locale === 'it' ? 'it' : 'en'
     this.rebuildMenu()
+  }
+
+  getLocale(): TrayLocale {
+    return this.locale
+  }
+
+  getTrayHint(): string {
+    return TRAY_STRINGS[this.locale].trayHint
   }
 
   setPinEnabled(enabled: boolean): void {

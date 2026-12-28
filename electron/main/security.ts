@@ -1,6 +1,6 @@
 import type { BrowserWindow, Session } from 'electron'
 import { shell } from 'electron'
-import { APP_ORIGIN } from './protocol'
+import { APP_HOST, APP_SCHEME } from './protocol'
 
 const ALLOWED_PERMISSIONS = new Set([
   'media',
@@ -9,6 +9,22 @@ const ALLOWED_PERMISSIONS = new Set([
   'clipboard-sanitized-write',
   'fullscreen',
 ])
+
+export function isTrustedAppOrigin(raw: string): boolean {
+  if (typeof raw !== 'string' || !raw) return false
+  try {
+    const parsed = new URL(raw)
+    return (
+      parsed.protocol === `${APP_SCHEME}:` &&
+      parsed.hostname === APP_HOST &&
+      parsed.port === '' &&
+      parsed.username === '' &&
+      parsed.password === ''
+    )
+  } catch {
+    return false
+  }
+}
 
 export function isAllowedExternalUrl(raw: string): boolean {
   try {
@@ -20,34 +36,35 @@ export function isAllowedExternalUrl(raw: string): boolean {
 }
 
 export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    const origin = details.requestingUrl || ''
-    if (!origin.startsWith(APP_ORIGIN) && origin !== '') {
+  session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const origin = details.requestingUrl || webContents?.getURL?.() || ''
+    if (!isTrustedAppOrigin(origin)) {
       callback(false)
       return
     }
     callback(ALLOWED_PERMISSIONS.has(permission))
   })
 
-  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
-    if (requestingOrigin && !requestingOrigin.startsWith(APP_ORIGIN)) return false
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    const origin = requestingOrigin || details?.requestingUrl || webContents?.getURL?.() || ''
+    if (!isTrustedAppOrigin(origin)) return false
     return ALLOWED_PERMISSIONS.has(permission)
   })
 }
 
 export function hardenWindow(win: BrowserWindow): void {
   win.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(`${APP_ORIGIN}/`) && url !== APP_ORIGIN) {
+    if (!isTrustedAppOrigin(url)) {
       event.preventDefault()
       if (isAllowedExternalUrl(url)) {
-        void shell.openExternal(url)
+        void shell.openExternal(url).catch(() => {})
       }
     }
   })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) {
-      void shell.openExternal(url)
+      void shell.openExternal(url).catch(() => {})
     }
     return { action: 'deny' }
   })

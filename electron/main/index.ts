@@ -69,7 +69,13 @@ function showMainWindow(): void {
 }
 
 function registerAppProtocol(): void {
+  const realWebDistDir = fs.existsSync(WEB_DIST_DIR) ? fs.realpathSync(WEB_DIST_DIR) : path.resolve(WEB_DIST_DIR)
   protocol.handle(APP_SCHEME, async (request) => {
+    const method = (request.method || 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') {
+      return new Response('Method Not Allowed', { status: 405, headers: SECURITY_HEADERS })
+    }
+
     const resolved = resolveSafeAppPath(WEB_DIST_DIR, request.url)
     if (!resolved) {
       return new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS })
@@ -86,9 +92,16 @@ function registerAppProtocol(): void {
     }
 
     try {
-      const content = fs.readFileSync(filePath)
+      const realFilePath = fs.realpathSync(filePath)
+      if (!realFilePath.startsWith(realWebDistDir + path.sep)) {
+        return new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS })
+      }
       const headers = new Headers(SECURITY_HEADERS)
-      headers.set('Content-Type', mimeTypeForPath(filePath))
+      headers.set('Content-Type', mimeTypeForPath(realFilePath))
+      if (method === 'HEAD') {
+        return new Response(null, { status: 200, headers })
+      }
+      const content = fs.readFileSync(realFilePath)
       return new Response(content, { status: 200, headers })
     } catch {
       return new Response('Internal Server Error', { status: 500, headers: SECURITY_HEADERS })
@@ -138,7 +151,7 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
       saveConfig(configPath, config)
       notifications.show({
         title: 'Flectos',
-        body: 'Flectos is still running in the background to deliver notifications.',
+        body: tray.getTrayHint(),
         tag: 'flectos-tray-hint',
         silent: true,
       })
@@ -155,21 +168,29 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
 }
 
 function startIdleAutoLockMonitor(): void {
+  const lockOnOsEvent = () => {
+    keychain.lockIfPinEnabled()
+  }
+
+  powerMonitor.on('lock-screen', lockOnOsEvent)
+  powerMonitor.on('suspend', lockOnOsEvent)
+
   setInterval(() => {
+    if (keychain.isLocked()) return
     void (async () => {
       const status = await keychain.getStatus()
       if (!status.pinEnabled || status.locked || status.autoLockMinutes <= 0) return
       const idleSec = powerMonitor.getSystemIdleTime()
       if (idleSec >= status.autoLockMinutes * 60) {
-        keychain.lockNow()
+        keychain.lockIfAutoLockEnabled()
       }
     })()
   }, 15_000).unref()
 }
 
 function scheduleUpdateCheck(): void {
-  if (!config.checkUpdates) return
   const run = async () => {
+    if (!config.checkUpdates) return
     const res = await checkLatestRelease(getDisplayVersion(app))
     if (res.available && res.latestVersion && res.releaseUrl && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('desktop:update-available', {
@@ -179,7 +200,9 @@ function scheduleUpdateCheck(): void {
       })
     }
   }
-  setTimeout(() => void run(), 8_000).unref()
+  if (config.checkUpdates) {
+    setTimeout(() => void run(), 8_000).unref()
+  }
   setInterval(() => {
     if (config.checkUpdates) void run()
   }, 12 * 60 * 60 * 1000).unref()
@@ -220,6 +243,7 @@ if (!gotLock) {
       onLockChanged: (state) => {
         tray?.setPinEnabled(state.pinEnabled)
         if (state.locked) {
+          notifications?.closeAll()
           badge.update(0, {
             app,
             win: mainWindow,
@@ -238,6 +262,7 @@ if (!gotLock) {
       getWindow: () => mainWindow,
       showWindow: showMainWindow,
       iconPath: ICON_PATH,
+      isLocked: () => keychain.isLocked(),
     })
 
     tray = new TrayManager({
