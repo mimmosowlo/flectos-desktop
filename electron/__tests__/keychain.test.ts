@@ -275,10 +275,14 @@ describe('DesktopKeychain (async safeStorage)', () => {
     expect(await kc.revealKey(PUBKEY, '4321')).toBe(PRIVKEY)
     expect((await kc.getStatus()).locked).toBe(true)
 
-    // Synchronous suspend/lock-screen helper [SEC-03]
+    // Synchronous idle and OS suspend/lock-screen helpers [SEC-03]
     expect(kc.lockIfAutoLockEnabled()).toBe(false)
+    expect(kc.lockIfPinEnabled()).toBe(false) // already locked
     expect((await kc.unlockWithPin('4321')).ok).toBe(true)
     expect(kc.lockIfAutoLockEnabled()).toBe(false) // autoLockMinutes === 0
+    expect(kc.lockIfPinEnabled()).toBe(true) // locks even with autoLockMinutes === 0
+    expect((await kc.getStatus()).locked).toBe(true)
+    expect((await kc.unlockWithPin('4321')).ok).toBe(true)
     kc.setAutoLockMinutes(5)
     expect(kc.lockIfAutoLockEnabled()).toBe(true)
     expect((await kc.getStatus()).locked).toBe(true)

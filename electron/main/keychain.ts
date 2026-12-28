@@ -464,6 +464,16 @@ export class DesktopKeychain {
 
   /**
    * Synchronous lock guard for OS suspend / lock-screen events [SEC-03].
+   * Locks whenever a PIN is configured, regardless of the idle auto-lock timer.
+   */
+  lockIfPinEnabled(): boolean {
+    if (!this.vault.pin || this.isLocked()) return false
+    this.lockNow()
+    return true
+  }
+
+  /**
+   * Synchronous lock guard for idle auto-lock timer [SEC-03].
    * Avoids async safeStorage IPC that can race with suspend or post-resume unlock.
    */
   lockIfAutoLockEnabled(): boolean {

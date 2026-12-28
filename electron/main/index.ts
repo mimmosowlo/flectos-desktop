@@ -168,12 +168,12 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
 }
 
 function startIdleAutoLockMonitor(): void {
-  const lockIfEnabled = () => {
-    keychain.lockIfAutoLockEnabled()
+  const lockOnOsEvent = () => {
+    keychain.lockIfPinEnabled()
   }
 
-  powerMonitor.on('lock-screen', lockIfEnabled)
-  powerMonitor.on('suspend', lockIfEnabled)
+  powerMonitor.on('lock-screen', lockOnOsEvent)
+  powerMonitor.on('suspend', lockOnOsEvent)
 
   setInterval(() => {
     if (keychain.isLocked()) return
