@@ -187,6 +187,10 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
   hardenWindow(win)
 
   let shownOnce = false
+  let hasBeenShown = false
+  win.once('show', () => {
+    hasBeenShown = true
+  })
   const revealIfNeeded = () => {
     if (shownOnce || win.isDestroyed()) return
     shownOnce = true
@@ -211,7 +215,7 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
 
   let boundsTimer: ReturnType<typeof setTimeout> | null = null
   const persistWindowBounds = () => {
-    if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return
+    if (!hasBeenShown || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return
     const normal = win.getNormalBounds()
     config = {
       ...config,

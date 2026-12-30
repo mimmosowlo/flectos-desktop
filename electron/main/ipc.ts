@@ -112,9 +112,12 @@ export function registerIpcHandlers(deps: {
 
   handleTrusted('desktop:set-theme', (_event, theme: unknown) => {
     const validated = validateTheme(theme)
-    const next = { ...getConfig(), theme: validated }
-    setConfig(next)
-    saveConfig(configPath, next)
+    const current = getConfig()
+    if (current.theme !== validated) {
+      const next = { ...current, theme: validated }
+      setConfig(next)
+      saveConfig(configPath, next)
+    }
     deps.onThemeChanged(validated)
   })
 
