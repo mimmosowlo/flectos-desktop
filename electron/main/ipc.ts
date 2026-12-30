@@ -1,7 +1,7 @@
 import { ipcMain, net, shell, type App, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { isTrustedAppOrigin } from './security'
 import { performBackendFetch, type BackendFetchRequest } from './backendFetch'
-import { saveConfig, validateBackendOrigin, type AppConfig } from './config'
+import { saveConfig, validateBackendOrigin, validateTheme, type AppConfig, type AppTheme } from './config'
 import type { DesktopKeychain } from './keychain'
 import type { NotificationManager, DesktopNotificationPayload } from './notifications'
 import type { BadgeManager } from './badge'
@@ -42,6 +42,7 @@ export function registerIpcHandlers(deps: {
   tray: TrayManager
   getWindow: () => BrowserWindow | null
   onPinStateChanged: (pinEnabled: boolean) => void
+  onThemeChanged: (theme: AppTheme) => void
 }): void {
   const { app, getVersion, configPath, getConfig, setConfig, keychain, passkeyHandoff, notifications, badge, tray, getWindow } = deps
 
@@ -107,6 +108,14 @@ export function registerIpcHandlers(deps: {
 
   handleTrusted('desktop:set-locale', (_event, locale: TrayLocale) => {
     tray.setLocale(locale === 'it' ? 'it' : 'en')
+  })
+
+  handleTrusted('desktop:set-theme', (_event, theme: unknown) => {
+    const validated = validateTheme(theme)
+    const next = { ...getConfig(), theme: validated }
+    setConfig(next)
+    saveConfig(configPath, next)
+    deps.onThemeChanged(validated)
   })
 
   handleTrusted('desktop:settings:get', () => {

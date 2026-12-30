@@ -80,7 +80,12 @@ function main() {
 
   fs.mkdirSync(buildDir, { recursive: true })
   const iconsDir = path.join(webDir, 'public', 'icons')
-  copyRequired(path.join(iconsDir, 'icon-512.png'), path.join(buildDir, 'icon.png'))
+  const masterIcon = path.join(buildDir, 'icon-1024.png')
+  if (fs.existsSync(masterIcon)) {
+    fs.copyFileSync(masterIcon, path.join(buildDir, 'icon.png'))
+  } else {
+    copyRequired(path.join(iconsDir, 'icon-512.png'), path.join(buildDir, 'icon.png'))
+  }
   copyRequired(path.join(iconsDir, 'icon-192.png'), path.join(buildDir, 'tray-source.png'))
   copyRequired(path.join(iconsDir, 'badge-96.png'), path.join(buildDir, 'tray-badge.png'))
 

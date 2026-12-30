@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, powerMonitor, protocol, safeStorage, session } from 'electron'
-import { loadConfig, saveConfig, type AppConfig } from './config'
+import { app, BrowserWindow, nativeTheme, powerMonitor, protocol, safeStorage, screen, session } from 'electron'
+import { loadConfig, saveConfig, type AppConfig, type AppTheme } from './config'
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, resolveInitialWindowBounds } from './windowState'
 import { APP_ORIGIN, APP_SCHEME, SECURITY_HEADERS, mimeTypeForPath, resolveSafeAppPath } from './protocol'
 import { hardenSession, hardenWindow } from './security'
 import { DesktopKeychain } from './keychain'
@@ -58,12 +59,47 @@ let tray: TrayManager
 let notifications: NotificationManager
 const badge = new BadgeManager()
 
+function isThemeDark(theme: AppTheme): boolean {
+  if (theme === 'dark') return true
+  if (theme === 'light') return false
+  return nativeTheme.shouldUseDarkColors
+}
+
+function windowBgColor(dark: boolean): string {
+  return dark ? '#000000' : '#F9FAFB'
+}
+
+function winTitleBarOverlay(dark: boolean): { color: string; symbolColor: string; height: number } {
+  return {
+    color: dark ? '#000000' : '#FFFFFF',
+    symbolColor: dark ? '#E5E7EB' : '#111827',
+    height: 36,
+  }
+}
+
+function applyWindowTheme(win: BrowserWindow | null, theme: AppTheme): void {
+  nativeTheme.themeSource = theme
+  const dark = isThemeDark(theme)
+  if (!win || win.isDestroyed()) return
+  win.setBackgroundColor(windowBgColor(dark))
+  if (process.platform === 'win32' && typeof win.setTitleBarOverlay === 'function') {
+    try {
+      win.setTitleBarOverlay(winTitleBarOverlay(dark))
+    } catch {
+      // Ignore on unsupported window states
+    }
+  }
+}
+
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow(false)
     return
   }
   if (mainWindow.isMinimized()) mainWindow.restore()
+  if (!mainWindow.isVisible() && config?.windowBounds?.isMaximized && !mainWindow.isMaximized()) {
+    mainWindow.maximize()
+  }
   mainWindow.show()
   mainWindow.focus()
 }
@@ -110,16 +146,28 @@ function registerAppProtocol(): void {
 }
 
 function createMainWindow(startHidden: boolean): BrowserWindow {
+  const dark = isThemeDark(config.theme)
+  const workAreas = screen.getAllDisplays().map((d) => d.workArea)
+  const bounds = resolveInitialWindowBounds(config.windowBounds, workAreas)
+  const titlebarOpts: Electron.BrowserWindowConstructorOptions =
+    process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 10 } }
+      : process.platform === 'win32'
+        ? { titleBarStyle: 'hidden', titleBarOverlay: winTitleBarOverlay(dark) }
+        : {}
+
   const win = new BrowserWindow({
-    width: 1180,
-    height: 780,
-    minWidth: 760,
-    minHeight: 540,
-    show: !startHidden,
+    width: bounds.width,
+    height: bounds.height,
+    ...(bounds.x != null && bounds.y != null ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
+    show: false,
     title: 'Flectos',
     icon: ICON_PATH,
-    backgroundColor: '#000000',
+    backgroundColor: windowBgColor(dark),
     autoHideMenuBar: true,
+    ...titlebarOpts,
     webPreferences: {
       preload: PRELOAD_PATH,
       contextIsolation: true,
@@ -138,11 +186,68 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
 
   hardenWindow(win)
 
+  let shownOnce = false
+  const revealIfNeeded = () => {
+    if (shownOnce || win.isDestroyed()) return
+    shownOnce = true
+    if (bounds.isMaximized) win.maximize()
+    win.show()
+  }
+  let showFallbackTimer: ReturnType<typeof setTimeout> | null = null
+  if (!startHidden) {
+    win.once('ready-to-show', () => {
+      if (showFallbackTimer) {
+        clearTimeout(showFallbackTimer)
+        showFallbackTimer = null
+      }
+      revealIfNeeded()
+    })
+    showFallbackTimer = setTimeout(() => {
+      showFallbackTimer = null
+      revealIfNeeded()
+    }, 4_000)
+    showFallbackTimer.unref()
+  }
+
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const persistWindowBounds = () => {
+    if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return
+    const normal = win.getNormalBounds()
+    config = {
+      ...config,
+      windowBounds: {
+        x: Math.round(normal.x),
+        y: Math.round(normal.y),
+        width: Math.round(normal.width),
+        height: Math.round(normal.height),
+        ...(win.isMaximized() ? { isMaximized: true } : {}),
+      },
+    }
+    saveConfig(configPath, config)
+  }
+  const schedulePersistBounds = () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => {
+      boundsTimer = null
+      persistWindowBounds()
+    }, 400)
+    boundsTimer.unref()
+  }
+  win.on('resize', schedulePersistBounds)
+  win.on('move', schedulePersistBounds)
+  win.on('maximize', schedulePersistBounds)
+  win.on('unmaximize', schedulePersistBounds)
+
   win.on('focus', () => {
     win.flashFrame(false)
   })
 
   win.on('close', (event) => {
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = null
+    }
+    persistWindowBounds()
     if (isQuitting || !config.minimizeToTray) return
     event.preventDefault()
     win.hide()
@@ -159,6 +264,14 @@ function createMainWindow(startHidden: boolean): BrowserWindow {
   })
 
   win.on('closed', () => {
+    if (showFallbackTimer) {
+      clearTimeout(showFallbackTimer)
+      showFallbackTimer = null
+    }
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = null
+    }
     if (mainWindow === win) mainWindow = null
   })
 
@@ -236,6 +349,10 @@ if (!gotLock) {
     const userData = app.getPath('userData')
     configPath = path.join(userData, 'config.json')
     config = loadConfig(configPath)
+    nativeTheme.themeSource = config.theme
+    nativeTheme.on('updated', () => {
+      if (config.theme === 'system') applyWindowTheme(mainWindow, 'system')
+    })
 
     keychain = new DesktopKeychain({
       vaultPath: path.join(userData, 'vault.json'),
@@ -292,6 +409,7 @@ if (!gotLock) {
       tray,
       getWindow: () => mainWindow,
       onPinStateChanged: (enabled) => tray.setPinEnabled(enabled),
+      onThemeChanged: (theme) => applyWindowTheme(mainWindow, theme),
     })
 
     tray.create()

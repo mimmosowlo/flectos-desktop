@@ -24,6 +24,7 @@ const api = {
   platform: process.platform,
   version: appVersion,
   backendOrigin,
+  hasCustomTitlebar: process.platform === 'darwin' || process.platform === 'win32',
   backendFetch: (req: {
     path: string
     method?: string
@@ -77,6 +78,7 @@ const api = {
   },
   setBadgeCount: (count: number) => ipcRenderer.invoke('desktop:set-badge-count', count),
   setLocale: (locale: 'en' | 'it') => ipcRenderer.invoke('desktop:set-locale', locale),
+  setTheme: (theme: 'light' | 'dark' | 'system') => ipcRenderer.invoke('desktop:set-theme', theme),
   settings: {
     get: () => ipcRenderer.invoke('desktop:settings:get'),
     setAutoLaunch: (enabled: boolean) => ipcRenderer.invoke('desktop:settings:set-autolaunch', enabled),

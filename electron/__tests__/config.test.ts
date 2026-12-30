@@ -48,3 +48,47 @@ describe('Desktop config update check opt-in [PRIV-12]', () => {
     expect(loadConfig(cfgPath).checkUpdates).toBe(false)
   })
 })
+
+describe('Desktop theme and windowBounds persistence', () => {
+  it('defaults theme to system and leaves windowBounds undefined', () => {
+    const cfgPath = makeConfigPath()
+    const loaded = loadConfig(cfgPath)
+    expect(DEFAULT_CONFIG.theme).toBe('system')
+    expect(loaded.theme).toBe('system')
+    expect(loaded.windowBounds).toBeUndefined()
+  })
+
+  it('preserves valid theme values and falls back to system for invalid ones', () => {
+    const cfgPath = makeConfigPath()
+    for (const theme of ['light', 'dark', 'system'] as const) {
+      saveConfig(cfgPath, { ...DEFAULT_CONFIG, theme })
+      expect(loadConfig(cfgPath).theme).toBe(theme)
+    }
+
+    fs.writeFileSync(cfgPath, JSON.stringify({ theme: 'purple-neon' }), 'utf8')
+    expect(loadConfig(cfgPath).theme).toBe('system')
+  })
+
+  it('validates windowBounds dimensions, coordinates, and isMaximized', () => {
+    const cfgPath = makeConfigPath()
+    saveConfig(cfgPath, {
+      ...DEFAULT_CONFIG,
+      windowBounds: { x: 120.4, y: 80.6, width: 1280.2, height: 840.9, isMaximized: true },
+    })
+    expect(loadConfig(cfgPath).windowBounds).toEqual({
+      x: 120,
+      y: 81,
+      width: 1280,
+      height: 841,
+      isMaximized: true,
+    })
+
+    // Undersized or NaN dimensions are rejected
+    fs.writeFileSync(cfgPath, JSON.stringify({ windowBounds: { width: 400, height: 300 } }), 'utf8')
+    expect(loadConfig(cfgPath).windowBounds).toBeUndefined()
+
+    // Partial or invalid coordinates are dropped while keeping valid size
+    fs.writeFileSync(cfgPath, JSON.stringify({ windowBounds: { x: 100, width: 1024, height: 700 } }), 'utf8')
+    expect(loadConfig(cfgPath).windowBounds).toEqual({ width: 1024, height: 700 })
+  })
+})

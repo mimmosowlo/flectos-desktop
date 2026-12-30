@@ -28,14 +28,7 @@ function createColorTrayIcons(sourcePath: string): {
     return { normal: empty, unread: empty }
   }
 
-  // Crop the centered Flectos orbital emblem from icon-192.png (without tiny wordmark)
-  const size = src.getSize()
-  const cropRect =
-    size.width >= 192 && size.height >= 192
-      ? { x: 34, y: 19, width: 124, height: 124 }
-      : { x: 0, y: 0, width: size.width, height: size.height }
-
-  const normal = src.crop(cropRect).resize({ width: 32, height: 32, quality: 'best' })
+  const normal = src.resize({ width: 32, height: 32, quality: 'best' })
   const buf = Buffer.from(normal.toBitmap())
   const w = 32
   const h = 32
